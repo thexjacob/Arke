@@ -240,6 +240,9 @@ impl Explorer {
             } => {
                 self.handle_extract_done(job, result, folder, undo, cx);
             }
+            AppEvent::ExtractDestPicked { what, dest } => {
+                self.finish_extract_pick(what, dest, cx);
+            }
             AppEvent::ArchiveJobDropped(job) => self.handle_archive_job_dropped(job, cx),
             AppEvent::ArchiveUnlocked => self.handle_archive_unlocked(cx),
             event @ (AppEvent::Preview { .. }

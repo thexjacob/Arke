@@ -46,6 +46,7 @@ use crate::shell::{Access, ShellMenuEntry};
 
 mod access;
 mod archive;
+pub(super) use archive::ExtractWhat;
 mod build;
 mod commands;
 mod drop_parts;
@@ -170,8 +171,14 @@ pub(crate) enum MenuCommand {
     OpenInSplit,
     ExtractToFolder,
     ExtractHere,
+    /// Archive file(s) on disk: pick a destination folder and extract there.
+    ExtractTo,
     /// In an archive: all of it, into a new folder beside the archive.
     ExtractAll,
+    /// In an archive: all of it, into a folder picked by the user.
+    ExtractAllTo,
+    /// Selected items inside an archive: unpack only those into a folder picked by the user.
+    ExtractSelectedTo,
     Cut,
     Copy,
     /// The empty space's: into the folder shown, with Undo under it.
@@ -365,7 +372,9 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Undo => Icon::Undo,
         C::Redo => Icon::Redo,
         C::OpenTerminal => Icon::Terminal,
-        C::Compress | C::ExtractAll => Icon::Zip,
+        C::Compress | C::ExtractAll | C::ExtractTo | C::ExtractAllTo | C::ExtractSelectedTo => {
+            Icon::Zip
+        }
         C::Refresh => Icon::Refresh,
         C::ViewDetails => Icon::ViewList,
         C::ViewList => Icon::ViewFlow,

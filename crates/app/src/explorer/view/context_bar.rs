@@ -258,18 +258,59 @@ impl Explorer {
         crate::remote_shell::device_allows(&self.services.remotes, here)
     }
 
-    /// "Extract" in an archive, where File Explorer has "Extract all".
-    fn extract_button(&self, compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.archive_to_extract()?;
-        let button = action_button(
-            "extract-all",
-            Icon::Zip,
-            t!("ctx.extract"),
-            Tone::Normal,
-            compact,
-            cx.listener(|this, _: &ClickEvent, _, cx| this.extract_all(cx)),
-        );
-        Some(button.into_any_element())
+    /// "Extract" and "Extract to…" in an archive, where File Explorer has "Extract all".
+    fn extract_buttons(&self, compact: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.archive_to_extract().is_none() {
+            return Vec::new();
+        }
+        vec![
+            action_button(
+                "extract-all",
+                Icon::Zip,
+                t!("ctx.extract"),
+                Tone::Normal,
+                compact,
+                cx.listener(|this, _: &ClickEvent, _, cx| this.extract_all(cx)),
+            )
+            .into_any_element(),
+            action_button(
+                "extract-all-to",
+                Icon::Folder,
+                t!("ctx.extract_to"),
+                Tone::Normal,
+                compact,
+                cx.listener(|this, _: &ClickEvent, window, cx| this.extract_all_to(window, cx)),
+            )
+            .into_any_element(),
+        ]
+    }
+
+    /// "Extract to…" for selected items while browsing inside an archive.
+    fn extract_selected_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let inside = self
+            .current_path()
+            .is_some_and(arke_core::archive_path::in_archive);
+        if !inside {
+            return None;
+        }
+        Some(
+            action_button(
+                "sel-extract-to",
+                Icon::Zip,
+                t!("ctx.extract_to"),
+                Tone::Normal,
+                false,
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    let items: Vec<PathBuf> = this
+                        .selected_targets()
+                        .into_iter()
+                        .map(|(p, _)| p)
+                        .collect();
+                    this.extract_selected_to(items, window, cx);
+                }),
+            )
+            .into_any_element(),
+        )
     }
 
     /// Whether Paste has something for this folder: files, or a picture or text to make a file of
@@ -347,7 +388,7 @@ impl Explorer {
             .items_center()
             .gap(theme::s_4())
             .children(self.render_compare_chip(cx))
-            .children(self.extract_button(compact, cx))
+            .children(self.extract_buttons(compact, cx))
             .children(buttons)
     }
 
@@ -538,7 +579,8 @@ impl Explorer {
             .min_w_0()
             .items_center()
             .gap(theme::s_4())
-            .overflow_hidden();
+            .overflow_hidden()
+            .children(self.extract_selected_button(cx));
         for item in actions {
             if *item == Item::Peer {
                 if let Some(peer) = self.render_peer_actions(

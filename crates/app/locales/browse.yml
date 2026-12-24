@@ -2883,6 +2883,38 @@ ctx.extract:
   it: Estrai
   pl: Wypakuj
   uk: Видобути
+ctx.extract_to:
+  en: "Extract to…"
+  zh-TW: "解壓縮到…"
+  zh-CN: "解压到…"
+  de: "Extrahieren nach…"
+  es: "Extraer en…"
+  pt-BR: "Extrair para…"
+  ja: "展開先を選択…"
+  ru: "Извлечь в…"
+  fr: "Extraire vers…"
+  ko: "다른 폴더에 압축 풀기…"
+  th: "แตกไฟล์ไปยัง…"
+  vi: "Giải nén đến…"
+  it: "Estrai in…"
+  pl: "Wypakuj do…"
+  uk: "Видобути до…"
+extract.pick_title:
+  en: Folder to extract to
+  zh-TW: 選擇解壓縮目標資料夾
+  zh-CN: 选择解压目标文件夹
+  de: Zielordner zum Extrahieren
+  es: Carpeta de destino
+  pt-BR: Pasta para extrair
+  ja: 展開先のフォルダー
+  ru: "Папка для извлечения"
+  fr: "Dossier de destination"
+  ko: "압축을 풀 폴더"
+  th: "โฟลเดอร์ที่จะแตกไฟล์"
+  vi: Thư mục để giải nén
+  it: Cartella di destinazione
+  pl: Folder docelowy
+  uk: Папка для видобування
 props.method:
   en: Compression method
   zh-TW: 壓縮方法

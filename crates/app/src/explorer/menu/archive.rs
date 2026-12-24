@@ -14,15 +14,25 @@ use gpui::Context;
 use parking_lot::Mutex;
 use rust_i18n::t;
 
+use crate::archive_password::ExtractDest;
 use crate::explorer::extract_undo::{self, ExtractUndo};
 use crate::explorer::packed::folder_on_disk;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, spawn_thread};
 use crate::shell::OpProgress;
 
+/// What "Extract to…" will unpack once the user picks a destination folder.
+#[derive(Debug)]
+pub(crate) enum ExtractWhat {
+    /// One or more archive files on disk.
+    Archives(Vec<PathBuf>),
+    /// Selected files and/or folders inside an open archive.
+    Items(Vec<PathBuf>),
+}
+
 pub(crate) struct ExtractJob {
     pub(crate) name: String,
-    /// What is extracted, and whether into the folder it is in: asked again for its password.
-    archive: Option<(PathBuf, bool)>,
+    /// What is extracted, and where: asked again for its password.
+    archive: Option<(PathBuf, ExtractDest)>,
     /// Compressing rather than extracting; changes the banner text.
     pub(crate) compress: bool,
     /// Progress center job. Cancelling sets its `cancel`; the progress center and banner share one
@@ -154,18 +164,116 @@ impl Explorer {
     /// "Extract" in an archive: all of it into a new folder beside the archive.
     pub(in crate::explorer) fn extract_all(&mut self, cx: &mut Context<Self>) {
         if let Some(archive) = self.archive_to_extract() {
-            self.extract_archive(archive, false, None, cx);
+            self.extract_archive(archive, ExtractDest::Folder, None, cx);
         }
     }
 
-    /// Extracts `archive_path` into a new folder next to it, or `here`; `password` for a
-    /// protected zip or 7z (#346), asked for after a first try without one. Waits for this tab's
-    /// extraction or compression running now, if any (#407). In the archive itself, the new folder
-    /// goes beside the archive, in a folder that isn't the one listed.
+    /// "Extract all to…" in an archive: pick a destination folder and extract all of it there.
+    pub(in crate::explorer) fn extract_all_to(
+        &mut self,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(archive) = self.archive_to_extract() {
+            self.pick_extract_dest(ExtractWhat::Archives(vec![archive]), window, cx);
+        }
+    }
+
+    /// "Extract to…" on archive files: pick a destination folder and extract them there.
+    pub(in crate::explorer) fn extract_archives_to(
+        &mut self,
+        archives: Vec<PathBuf>,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !archives.is_empty() {
+            self.pick_extract_dest(ExtractWhat::Archives(archives), window, cx);
+        }
+    }
+
+    /// "Extract to…" on selected items inside an archive: pick a destination folder and unpack
+    /// only those items into it.
+    pub(in crate::explorer) fn extract_selected_to(
+        &mut self,
+        items: Vec<PathBuf>,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !items.is_empty() {
+            self.pick_extract_dest(ExtractWhat::Items(items), window, cx);
+        }
+    }
+
+    /// Opens the system's folder picker on a background thread and delivers
+    /// [`AppEvent::ExtractDestPicked`] when it closes.
+    fn pick_extract_dest(
+        &self,
+        what: ExtractWhat,
+        window: &gpui::Window,
+        _cx: &mut Context<Self>,
+    ) {
+        let initial = self.current_path().map(folder_on_disk);
+        let request = crate::shell::PickRequest {
+            title: t!("extract.pick_title").into_owned(),
+            filter_name: String::new(),
+            patterns: String::new(),
+            folder: initial,
+            folders: true,
+        };
+        let shell = Arc::clone(&self.services.shell);
+        let owner = Self::owner_from(window);
+        let tx = self.events_tx.clone();
+        spawn_thread("pick-extract-dest", move || {
+            let dest = shell.pick_file(&request, owner);
+            let _ = tx.send(AppEvent::ExtractDestPicked { what, dest });
+        });
+    }
+
+    /// Runs the extraction chosen in the "Extract to…" folder picker.
+    pub(in crate::explorer) fn finish_extract_pick(
+        &mut self,
+        what: ExtractWhat,
+        dest: Result<Option<PathBuf>, crate::shell::ShellError>,
+        cx: &mut Context<Self>,
+    ) {
+        let dest = match dest {
+            Ok(Some(dir)) => dir,
+            Ok(None) => return,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        match what {
+            ExtractWhat::Archives(archives) => {
+                let make_folder = archives.len() > 1;
+                for archive in archives {
+                    self.extract_archive(
+                        archive,
+                        ExtractDest::Custom {
+                            dir: dest.clone(),
+                            make_folder,
+                        },
+                        None,
+                        cx,
+                    );
+                }
+            }
+            ExtractWhat::Items(sources) => {
+                self.transfer_paths(sources, dest, false, cx);
+            }
+        }
+    }
+
+    /// Extracts `archive_path` to `extract_dest`; `password` for a protected zip or 7z (#346),
+    /// asked for after a first try without one. Waits for this tab's extraction or compression
+    /// running now, if any (#407). In the archive itself, the new folder goes beside the archive,
+    /// in a folder that isn't the one listed.
     pub(crate) fn extract_archive(
         &mut self,
         archive_path: PathBuf,
-        here: bool,
+        extract_dest: ExtractDest,
         password: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -183,16 +291,29 @@ impl Explorer {
         };
         let inside = in_archive(&model.path);
         let beside = archive_path.parent().filter(|_| inside);
-        let parent = beside.unwrap_or(&model.path).to_path_buf();
-        // Extracting into a new folder picks a unique name, among the items listed and the folders
-        // the jobs before it will make. On a collision existing files still aren't overwritten.
-        let (dest, folder) = if here {
-            (parent.clone(), None)
-        } else {
-            let taken = self.taken_names(&parent);
-            let folder =
-                arke_core::path::unique_name(&folder_name_for(&name), |n| taken.contains(n));
-            (parent.join(&folder), Some(folder))
+        let (parent, dest, folder, check_disk_names) = match &extract_dest {
+            ExtractDest::Here => {
+                let parent = beside.unwrap_or(&model.path).to_path_buf();
+                (parent.clone(), parent, None, false)
+            }
+            ExtractDest::Folder => {
+                let parent = beside.unwrap_or(&model.path).to_path_buf();
+                let taken = self.taken_names(&parent);
+                let folder =
+                    arke_core::path::unique_name(&folder_name_for(&name), |n| taken.contains(n));
+                let dest = parent.join(&folder);
+                (parent, dest, Some(folder), inside)
+            }
+            ExtractDest::Custom { dir, make_folder } => {
+                let parent = dir.clone();
+                if *make_folder {
+                    let folder = folder_name_for(&name);
+                    let dest = parent.join(&folder);
+                    (parent, dest, Some(folder), true)
+                } else {
+                    (parent.clone(), parent, None, false)
+                }
+            }
         };
         let (job, ops) =
             crate::op_center::OpCenter::begin(cx, "op.extract", Some((name.clone(), 1)));
@@ -200,7 +321,7 @@ impl Explorer {
         self.queue_archive_job(
             ExtractJob {
                 name,
-                archive: Some((archive_path.clone(), here)),
+                archive: Some((archive_path.clone(), extract_dest)),
                 compress: false,
                 job,
                 ops,
@@ -211,9 +332,9 @@ impl Explorer {
             move |shell, progress, ops| {
                 let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
                 let local_time = |t: std::time::SystemTime| shell.local_parts(t);
-                // What is beside the archive wasn't listed: the name is picked now.
+                // What is in a folder that isn't listed wasn't checked yet: pick a free name now.
                 let (dest, folder) = match folder {
-                    Some(folder) if inside => {
+                    Some(folder) if check_disk_names => {
                         let folder = free_folder(&parent, &folder);
                         (parent.join(&folder), Some(folder))
                     }
@@ -520,20 +641,24 @@ impl Explorer {
         // failing. The try that stopped to ask isn't a job in the operation center.
         if let (Err(e), Some(job)) = (&result, &job)
             && needs_password(e)
-            && let Some((archive, here)) = job.archive.clone()
+            && let Some((archive, dest)) = job.archive.clone()
         {
             crate::op_center::OpCenter::forget(cx, job.job);
             let wrong = matches!(e, archive::ArchiveError::WrongPassword);
             cx.emit(ExplorerEvent::ArchivePassword(
                 crate::archive_password::PasswordAsk {
                     archive,
-                    here,
+                    dest,
                     wrong,
                 },
             ));
             cx.notify();
             return;
         }
+        let custom_dest = job
+            .as_ref()
+            .and_then(|j| j.archive.as_ref())
+            .is_some_and(|(_, d)| matches!(d, ExtractDest::Custom { .. }));
         let archive = job
             .as_ref()
             .and_then(|j| j.archive.as_ref().map(|(path, _)| path.clone()));
@@ -581,13 +706,18 @@ impl Explorer {
                         usize::try_from(s.skipped_unsafe).unwrap_or(usize::MAX)
                     ));
                 }
-                // A clean, complete run is in the operation center only (#266). In the archive,
-                // where the new folder doesn't show, it is said.
+                // A clean, complete run is in the operation center only (#266). In the archive or
+                // when extracted to another folder, where the files don't show here, it is said.
                 let inside = self.current_path().is_some_and(in_archive);
-                if s.cancelled || s.skipped_existing > 0 || s.skipped_unsafe > 0 || inside {
+                if s.cancelled
+                    || s.skipped_existing > 0
+                    || s.skipped_unsafe > 0
+                    || inside
+                    || custom_dest
+                {
                     self.notice.text = Some(msg);
                 }
-                if let Some(folder) = folder.filter(|_| !inside) {
+                if let Some(folder) = folder.filter(|_| !inside && !custom_dest) {
                     // Selected as soon as the new folder shows up in the list.
                     self.selection.select_name(Arc::from(folder.as_str()));
                     self.scroll_to_cursor = Some(gpui::ScrollStrategy::Nearest);

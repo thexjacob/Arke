@@ -139,13 +139,35 @@ impl Explorer {
                 }
             }
             C::ExtractAll => self.extract_all(cx),
+            C::ExtractAllTo => self.extract_all_to(window, cx),
             C::ExtractToFolder | C::ExtractHere => {
                 // Several selected: each in turn, in the order of the selection (#407).
+                let dest = if command == C::ExtractHere {
+                    crate::archive_password::ExtractDest::Here
+                } else {
+                    crate::archive_password::ExtractDest::Folder
+                };
                 for (path, dir) in &targets {
                     if !dir && is_archive(path) {
-                        self.extract_archive(path.clone(), command == C::ExtractHere, None, cx);
+                        self.extract_archive(path.clone(), dest.clone(), None, cx);
                     }
                 }
+            }
+            C::ExtractTo => {
+                let archives: Vec<PathBuf> = targets
+                    .iter()
+                    .filter(|(path, dir)| !dir && is_archive(path))
+                    .map(|(path, _)| path.clone())
+                    .collect();
+                self.extract_archives_to(archives, window, cx);
+            }
+            C::ExtractSelectedTo => {
+                let items: Vec<PathBuf> = targets
+                    .iter()
+                    .filter(|(path, _)| arke_core::archive_path::in_archive(path))
+                    .map(|(path, _)| path.clone())
+                    .collect();
+                self.extract_selected_to(items, window, cx);
             }
             C::Cut => self.cut_files(&CutFiles, window, cx),
             // The files' menu copies files, whatever text the preview has selected.

@@ -1017,6 +1017,38 @@ menu.extract_here:
   it: Estrai qui
   pl: Wypakuj tutaj
   uk: Видобути тут
+menu.extract_to_pick:
+  en: "Extract to…"
+  zh-TW: "解壓縮到…"
+  zh-CN: "解压到…"
+  de: "Extrahieren nach…"
+  es: "Extraer en…"
+  pt-BR: "Extrair para…"
+  ja: "フォルダーを選んで展開…"
+  ru: "Извлечь в…"
+  fr: "Extraire vers…"
+  ko: "다른 폴더에 압축 풀기…"
+  th: "แตกไฟล์ไปยัง…"
+  vi: "Giải nén đến…"
+  it: "Estrai in…"
+  pl: "Wypakuj do…"
+  uk: "Видобути до…"
+menu.extract_all_to:
+  en: "Extract all to…"
+  zh-TW: "全部解壓縮到…"
+  zh-CN: "全部解压到…"
+  de: "Alle extrahieren nach…"
+  es: "Extraer todo en…"
+  pt-BR: "Extrair tudo para…"
+  ja: "すべてフォルダーを選んで展開…"
+  ru: "Извлечь все в…"
+  fr: "Tout extraire vers…"
+  ko: "모두 다른 폴더에 압축 풀기…"
+  th: "แตกไฟล์ทั้งหมดไปยัง…"
+  vi: "Giải nén tất cả đến…"
+  it: "Estrai tutto in…"
+  pl: "Wypakuj wszystko do…"
+  uk: "Видобути все до…"
 menu.cut:
   en: Cut
   zh-TW: 剪下

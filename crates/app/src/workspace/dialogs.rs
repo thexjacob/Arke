@@ -213,7 +213,7 @@ impl Workspace {
             Wanted::Extract(view, ask) => {
                 if password.is_some() {
                     view.update(cx, |v, cx| {
-                        v.extract_archive(ask.archive, ask.here, password, cx);
+                        v.extract_archive(ask.archive, ask.dest, password, cx);
                     });
                 }
             }
@@ -244,7 +244,7 @@ impl Workspace {
         let view = self.active_view().clone();
         let ask = PasswordAsk {
             archive,
-            here: false,
+            dest: crate::archive_password::ExtractDest::Folder,
             wrong: false,
         };
         self.ask_password(&view, &ask, window, cx);

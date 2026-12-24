@@ -703,11 +703,12 @@ impl Explorer {
                 item(lab("refresh", t!("menu.refresh")), KEYED, C::Refresh),
                 MenuEntry::Separator,
             ]);
-            // In an archive: all of it, beside the archive, as File Explorer's "Extract all".
+            // In an archive: all of it, beside the archive or to a chosen folder.
             if let Some(archive) = self.archive_to_extract() {
                 let folder = menu_name(&folder_name_for(&shown_name(&archive)));
                 let label = t!("menu.extract_to", name = folder);
                 entries.push(item(label, None, C::ExtractAll));
+                entries.push(item(t!("menu.extract_all_to"), None, C::ExtractAllTo));
                 entries.push(MenuEntry::Separator);
             }
             entries.extend([
@@ -815,7 +816,14 @@ impl Explorer {
         let name = path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
-        if single && !*is_dir && archive_kind(&name).is_some() {
+        if targets
+            .iter()
+            .all(|(p, _)| arke_core::archive_path::in_archive(p))
+        {
+            // Browsing inside an archive: extract only the selected files/folders to a chosen folder.
+            entries.push(MenuEntry::Separator);
+            entries.push(item(t!("menu.extract_to_pick"), None, C::ExtractSelectedTo));
+        } else if single && !*is_dir && archive_kind(&name).is_some() {
             entries.push(MenuEntry::Separator);
             let folder = menu_name(&folder_name_for(&name));
             entries.push(item(
@@ -828,6 +836,7 @@ impl Explorer {
                 None,
                 C::ExtractHere,
             ));
+            entries.push(item(t!("menu.extract_to_pick"), None, C::ExtractTo));
         } else if !single && targets.iter().all(|(path, dir)| !dir && is_archive(path)) {
             // Several archives: each into a folder of its own, one after another (#407).
             entries.push(MenuEntry::Separator);
@@ -841,6 +850,7 @@ impl Explorer {
                 None,
                 C::ExtractHere,
             ));
+            entries.push(item(t!("menu.extract_to_pick"), None, C::ExtractTo));
         }
         if single && !*is_dir && is_backdrop_image(&name) {
             entries.push(MenuEntry::Separator);
@@ -1281,7 +1291,12 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             // The rows only a place's menu has (`workspace/sidebar/menu.rs`).
             C::Side(_, key) => key,
             C::OpenTerminal => Some("terminal"),
-            C::ExtractToFolder | C::ExtractHere | C::ExtractAll => Some("extract"),
+            C::ExtractToFolder
+            | C::ExtractHere
+            | C::ExtractTo
+            | C::ExtractAll
+            | C::ExtractAllTo
+            | C::ExtractSelectedTo => Some("extract"),
             C::Compress => Some("archive"),
             C::CopyToPeer | C::MoveToPeer => Some("panes"),
             C::GoToLinkTarget
@@ -1399,6 +1414,7 @@ const fn local_only(command: &MenuCommand) -> bool {
             | C::Compress
             | C::ExtractToFolder
             | C::ExtractHere
+            | C::ExtractTo
             | C::SetBackground
             | C::ImportSettings
             | C::RevealInExplorer

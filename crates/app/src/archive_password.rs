@@ -30,12 +30,28 @@ pub(crate) fn bind_keys(cx: &mut App) {
     )]);
 }
 
+/// Where an archive extraction puts its files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExtractDest {
+    /// A new folder beside the archive named after it.
+    Folder,
+    /// Directly into the folder the archive is in.
+    Here,
+    /// Into a folder chosen by the user (`make_folder`: each archive gets its own subfolder).
+    Custom {
+        /// The chosen destination folder.
+        dir: std::path::PathBuf,
+        /// Put the archive's contents in a subfolder named after the archive.
+        make_folder: bool,
+    },
+}
+
 /// An extraction that stopped for a password.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PasswordAsk {
     pub(crate) archive: std::path::PathBuf,
-    /// Into the folder the archive is in, not a new one.
-    pub(crate) here: bool,
+    /// Where the extraction puts its files.
+    pub(crate) dest: ExtractDest,
     /// The last password didn't open it.
     pub(crate) wrong: bool,
 }

@@ -568,6 +568,11 @@ pub(crate) enum AppEvent {
         folder: Option<String>,
         undo: extract_undo::ExtractUndo,
     },
+    /// The "Extract to…" folder picker closed with a chosen folder (or `None` on cancel).
+    ExtractDestPicked {
+        what: menu::ExtractWhat,
+        dest: Result<Option<PathBuf>, crate::shell::ShellError>,
+    },
     /// The queued extraction or compression with this id was cancelled before it started.
     ArchiveJobDropped(u64),
     /// The password of an archive that is open as a folder was given where one was missing.
